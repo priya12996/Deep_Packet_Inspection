@@ -1070,3 +1070,7 @@ The key insight is that even HTTPS traffic leaks the destination domain in the T
 If you have questions about any part of this project, the code is well-commented and follows the same flow described in this document. Start with the simple version (`main_working.cpp`) to understand the concepts, then move to the multi-threaded version (`dpi_mt.cpp`) to see how parallelism is added.
 
 Happy learning! 🚀
+
+## Dashboard upload limits
+
+The in-browser pcap parser accepts classic pcap up to 25 MB / 200,000 packets; larger, empty or invalid files show an error state and leave the current view (sample or previous capture) unchanged. Nothing is uploaded.

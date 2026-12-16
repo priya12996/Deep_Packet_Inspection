@@ -64,8 +64,15 @@ function httpHost(b, o, end) {
   return m ? m[1].trim() : '';
 }
 
+const MAX_PCAP_BYTES = 25 * 1024 * 1024;   // in-browser guard: 25 MB
+const MAX_PACKETS = 200000;
+
 function parsePcap(buffer, sourceName) {
   const b = new Uint8Array(buffer);
+  if (b.length > MAX_PCAP_BYTES)
+    throw new Error('File is ' + (b.length / 1048576).toFixed(1) +
+      ' MB — larger than the 25 MB in-browser limit. Trim it first, e.g. ' +
+      'editcap -c 50000 in.pcap out.pcap, then drop the smaller file.');
   if (b.length < 24) throw new Error('File too small to be a pcap.');
   const magic = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
   let le, nano;
@@ -85,7 +92,12 @@ function parsePcap(buffer, sourceName) {
   while (off + 16 <= b.length) {
     const sec = u32(off), frac = u32(off + 4), caplen = u32(off + 8);
     off += 16;
-    if (caplen > b.length - off) break;
+    if (caplen > 16 * 1024 * 1024)
+      throw new Error('Corrupt pcap: a packet claims ' + caplen + ' bytes.');
+    if (caplen > b.length - off) break;   // truncated final packet: keep the rest
+    if (packets.length >= MAX_PACKETS)
+      throw new Error('More than ' + MAX_PACKETS.toLocaleString() +
+        ' packets — too many for in-browser analysis. Trim the capture first.');
     packets.push({ ts: sec + frac / (nano ? 1e9 : 1e6), data: b.slice(off, off + caplen) });
     off += caplen;
   }
@@ -281,12 +293,32 @@ if (typeof document !== 'undefined') {
     const input = document.getElementById('file-input');
     async function handle(file) {
       if (!file) return;
-      status.textContent = 'Parsing ' + file.name + ' in your browser…';
+      status.className = '';
+      if (file.size > MAX_PCAP_BYTES) {
+        status.className = 'error';
+        status.textContent = '⚠️ ' + file.name + ' is ' + (file.size / 1048576).toFixed(1) +
+          ' MB — over the 25 MB in-browser limit, so it was not read. Trim it ' +
+          '(e.g. editcap -c 50000) and try again. Current view unchanged.';
+        input.value = '';
+        return;
+      }
+      if (file.size === 0) {
+        status.className = 'error';
+        status.textContent = '⚠️ ' + file.name + ' is empty. Current view unchanged.';
+        input.value = '';
+        return;
+      }
+      status.textContent = 'Parsing ' + file.name + ' (' + (file.size / 1024).toFixed(0) +
+        ' KB) in your browser…';
       try {
         const buf = await file.arrayBuffer();
         render(parsePcap(buf, file.name + ' (parsed locally, not uploaded)'));
         status.textContent = 'Analysed ' + file.name + ' locally. Nothing was uploaded.';
-      } catch (e) { status.textContent = 'Could not parse ' + file.name + ': ' + e.message; }
+      } catch (e) {
+        status.className = 'error';
+        status.textContent = '⚠️ Could not parse ' + file.name + ': ' + e.message +
+          ' Current view unchanged.';
+      } finally { input.value = ''; }
     }
     drop.addEventListener('click', () => input.click());
     input.addEventListener('change', () => handle(input.files[0]));
@@ -298,4 +330,5 @@ if (typeof document !== 'undefined') {
     });
   });
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { parsePcap, tlsSni, dnsName };
+if (typeof module !== 'undefined' && module.exports)
+  module.exports = { parsePcap, tlsSni, dnsName, MAX_PCAP_BYTES, MAX_PACKETS };
