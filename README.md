@@ -1,5 +1,24 @@
 # DPI Engine - Deep Packet Inspection System
 
+## 🌐 Live Demo & Web Dashboard
+
+> **Live demo:** _deployment pending — this repo is Vercel-ready (static, no build step); the live URL will be added here after deployment._
+
+The repo now ships a **static web dashboard** (`index.html` + `app.js` + `styles.css`, zero dependencies) alongside the C++17 engine:
+
+- **Bundled sample analysis** — precomputed from `test_dpi.pcap` (77 packets: 16 TLS connections with SNI, 2 HTTP, 4 DNS) into `sample-data.json` by `tools/analyze_pcap.py` (Python stdlib only). Regenerate with:
+  ```bash
+  python3 generate_test_pcap.py
+  python3 tools/analyze_pcap.py test_dpi.pcap > sample-data.json
+  ```
+- **Drag-and-drop your own `.pcap`** — parsed entirely in the browser (nothing is uploaded): Ethernet/raw-IP/Linux-cooked link types, IPv4/IPv6, TCP/UDP/ICMP, DNS query names, HTTP `Host`, and TLS SNI extraction (best effort). Classic pcap only; export pcapng captures as pcap first.
+- **Views** — packet/byte/flow/domain stats, transport-protocol and application distribution charts, traffic-over-time chart, top talkers, domain list (DNS/SNI/Host), and a flow table sorted by bytes.
+- **Run locally:** `python3 -m http.server 8000` then open `http://localhost:8000`
+- **Deploy:** import the repo in Vercel — `vercel.json` is included, no build command or output directory needed.
+
+The full C++ engine documentation follows below.
+
+---
 
 This document explains **everything** about this project - from basic networking concepts to the complete code architecture. After reading this, you should understand exactly how packets flow through the system without needing to read the code.
 

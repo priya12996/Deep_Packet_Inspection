@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deep Packet Inspection — Dashboard</title>
+<meta name="description" content="C++17 deep packet inspection engine with an in-browser pcap analysis dashboard: protocols, flows, top talkers, DNS names and TLS SNI.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>🔍 Deep Packet Inspection</h1>
+  <p class="sub">C++17 offline pcap analyzer (SNI extraction, app identification, blocking rules) — with a live in-browser dashboard.</p>
+  <p class="source">Showing: <strong id="source-label">bundled sample capture</strong></p>
+</header>
+
+<section id="dropzone" tabindex="0" aria-label="Upload a pcap file">
+  <p><strong>Drop a .pcap file here</strong> or click to choose one</p>
+  <p class="hint">Parsed entirely in your browser (Ethernet / IPv4 / IPv6 / TCP / UDP, DNS names, HTTP Host, TLS SNI). Nothing is uploaded. Classic pcap only — export pcapng captures as pcap first.</p>
+  <input type="file" id="file-input" accept=".pcap,.cap" hidden>
+</section>
+<p id="status" role="status"></p>
+<button id="reset-sample" type="button">↺ Back to sample capture</button>
+
+<section class="stats">
+  <div class="card"><span id="stat-packets">–</span><label>Packets</label></div>
+  <div class="card"><span id="stat-bytes">–</span><label>Bytes captured</label></div>
+  <div class="card"><span id="stat-flows">–</span><label>Flows</label></div>
+  <div class="card"><span id="stat-duration">–</span><label>Duration</label></div>
+  <div class="card"><span id="stat-domains">–</span><label>Domains seen</label></div>
+</section>
+
+<section class="grid">
+  <div class="panel"><h2>Transport protocols</h2><canvas id="proto-chart" width="220" height="220"></canvas><ul id="proto-legend" class="legend"></ul></div>
+  <div class="panel"><h2>Applications</h2><canvas id="app-chart" width="220" height="220"></canvas><ul id="app-legend" class="legend"></ul></div>
+  <div class="panel wide"><h2>Traffic over time</h2><canvas id="traffic-chart" width="640" height="220"></canvas></div>
+  <div class="panel"><h2>Top talkers</h2><ul id="talkers" class="talkers"></ul></div>
+  <div class="panel"><h2>Domains (DNS / SNI / Host)</h2><ul id="domains" class="domains"></ul></div>
+</section>
+
+<section class="panel">
+  <h2>Flows</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Proto</th><th>App</th><th>Source</th><th>Destination</th><th>Domain</th><th>Packets</th><th>Bytes</th></tr></thead>
+    <tbody id="flows-body"></tbody>
+  </table></div>
+  <p id="flows-note" class="hint"></p>
+</section>
+
+<footer>
+  <p>Sample data is precomputed from this repo's <code>test_dpi.pcap</code> (regenerate with <code>generate_test_pcap.py</code> + <code>tools/analyze_pcap.py</code>). The full C++ engine, architecture notes and build instructions are in the <a href="https://github.com/priya12996/Deep_Packet_Inspection">README on GitHub</a>.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+# Build output
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# Compiled binaries (build from source instead of committing these)
+dpi_engine
+dpi_simple
+dpi_simple.exe
+packet_analyzer
+*.exe
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.dylib
+
+# Generated captures (regenerate with generate_test_pcap.py)
+output.pcap
+
+# Python / editor
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+.DS_Store
