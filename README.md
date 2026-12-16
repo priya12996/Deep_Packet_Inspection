@@ -2,7 +2,7 @@
 
 ## 🌐 Live Demo & Web Dashboard
 
-> **Live demo:** _deployment pending — this repo is Vercel-ready (static, no build step); the live URL will be added here after deployment._
+> **Live demo:** 🟢 [deeppacketinspection.vercel.app](https://deeppacketinspection.vercel.app)
 
 The repo now ships a **static web dashboard** (`index.html` + `app.js` + `styles.css`, zero dependencies) alongside the C++17 engine:
 
