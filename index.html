@@ -16,7 +16,7 @@
 
 <section id="dropzone" tabindex="0" aria-label="Upload a pcap file">
   <p><strong>Drop a .pcap file here</strong> or click to choose one</p>
-  <p class="hint">Parsed entirely in your browser (Ethernet / IPv4 / IPv6 / TCP / UDP, DNS names, HTTP Host, TLS SNI). Nothing is uploaded. Classic pcap only (max 25 MB / 200,000 packets, parsed locally) — export pcapng captures as pcap first.</p>
+  <p class="hint">Parsed entirely in your browser (Ethernet / IPv4 / IPv6 / TCP / UDP, DNS names, HTTP Host, TLS SNI). Nothing is uploaded. Classic pcap only (max 25 MB / 200,000 packets, parsed locally in chunks with progress — the tab stays responsive) — export pcapng captures as pcap first.</p>
   <input type="file" id="file-input" accept=".pcap,.cap" hidden>
 </section>
 <p id="status" role="status"></p>
@@ -35,7 +35,7 @@
   <div class="panel"><h2>Applications</h2><canvas id="app-chart" width="220" height="220"></canvas><ul id="app-legend" class="legend"></ul></div>
   <div class="panel wide"><h2>Traffic over time</h2><canvas id="traffic-chart" width="640" height="220"></canvas></div>
   <div class="panel"><h2>Top talkers</h2><ul id="talkers" class="talkers"></ul></div>
-  <div class="panel"><h2>Domains (DNS / SNI / Host)</h2><ul id="domains" class="domains"></ul></div>
+  <div class="panel"><h2>Domains (DNS / SNI / Host)</h2><ul id="domains" class="domains"></ul><p id="domains-note" class="hint"></p></div>
 </section>
 
 <section class="panel">

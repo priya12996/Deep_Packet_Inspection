@@ -1073,4 +1073,4 @@ Happy learning! 🚀
 
 ## Dashboard upload limits
 
-The in-browser pcap parser accepts classic pcap up to 25 MB / 200,000 packets; larger, empty or invalid files show an error state and leave the current view (sample or previous capture) unchanged. Nothing is uploaded.
+The in-browser pcap parser accepts classic pcap up to 25 MB / 200,000 packets, parsed in chunks with a progress readout so the tab stays responsive (zero-copy packet views, no per-packet copies); larger, empty, pcapng or invalid files show a specific error state and leave the current view unchanged, and a truncated tail is reported as a warning while the complete packets are still analysed. Nothing is uploaded.
