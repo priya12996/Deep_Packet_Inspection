@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Deep Packet Inspection — Dashboard</title>
-<meta name="description" content="C++17 deep packet inspection engine with an in-browser pcap analysis dashboard: protocols, flows, top talkers, DNS names and TLS SNI.">
+<meta name="description" content="C++17 deep packet inspection engine with an in-browser pcap/pcapng analysis dashboard: protocols, flows, top talkers, DNS names and TLS SNI.">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,9 +15,9 @@
 </header>
 
 <section id="dropzone" tabindex="0" aria-label="Upload a pcap file">
-  <p><strong>Drop a .pcap file here</strong> or click to choose one</p>
-  <p class="hint">Parsed entirely in your browser (Ethernet / IPv4 / IPv6 / TCP / UDP, DNS names, HTTP Host, TLS SNI). Nothing is uploaded. Classic pcap only (max 25 MB / 200,000 packets, parsed locally in chunks with progress — the tab stays responsive) — export pcapng captures as pcap first.</p>
-  <input type="file" id="file-input" accept=".pcap,.cap" hidden>
+  <p><strong>Drop a .pcap or .pcapng file here</strong> or click to choose one</p>
+  <p class="hint">Parsed entirely in your browser (Ethernet / IPv4 / IPv6 / TCP / UDP, DNS names, HTTP Host, TLS SNI). Nothing is uploaded. Classic pcap and pcapng (Wireshark default) both supported — max 25 MB / 200,000 packets, parsed locally in chunks with progress so the tab stays responsive.</p>
+  <input type="file" id="file-input" accept=".pcap,.pcapng,.cap" hidden>
 </section>
 <p id="status" role="status"></p>
 <button id="reset-sample" type="button">↺ Back to sample capture</button>
@@ -40,6 +40,10 @@
 
 <section class="panel">
   <h2>Flows</h2>
+  <div class="flow-tools">
+    <input id="flow-search" type="search" placeholder="Filter flows by IP, domain, app or protocol…" aria-label="Filter flows">
+    <button id="export-csv" type="button">⬇ Export flows as CSV</button>
+  </div>
   <div class="table-wrap"><table>
     <thead><tr><th>Proto</th><th>App</th><th>Source</th><th>Destination</th><th>Domain</th><th>Packets</th><th>Bytes</th></tr></thead>
     <tbody id="flows-body"></tbody>

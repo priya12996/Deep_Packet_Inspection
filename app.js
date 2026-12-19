@@ -1,7 +1,7 @@
 'use strict';
-/* Deep Packet Inspection dashboard — in-browser pcap parser (no deps).
-   Parses classic pcap (Ethernet / raw IP / Linux cooked), IPv4/IPv6,
-   TCP/UDP/ICMP, DNS qnames, HTTP Host and TLS SNI (best effort).
+/* Deep Packet Inspection dashboard — in-browser capture parser (no deps).
+   Parses classic pcap AND pcapng (Ethernet / raw IP / Linux cooked),
+   IPv4/IPv6, TCP/UDP/ICMP, DNS qnames, HTTP Host and TLS SNI (best effort).
    Nothing is uploaded: parsing happens entirely in the browser. */
 
 function ip4(b, o) { return b[o] + '.' + b[o+1] + '.' + b[o+2] + '.' + b[o+3]; }
@@ -75,16 +75,13 @@ function parsePcapHeader(buffer) {
       ' MB — larger than the 25 MB in-browser limit. Trim it first, e.g. ' +
       'editcap -c 50000 in.pcap out.pcap, then drop the smaller file.');
   if (b.length < 24) throw new Error('File too small to be a pcap (needs at least the 24-byte global header).');
-  // pcapng section-header magic — give the exact fix instead of "bad magic".
-  if (b[0] === 0x0a && b[1] === 0x0d && b[2] === 0x0d && b[3] === 0x0a)
-    throw new Error('This is a pcapng file, which is not supported yet. In Wireshark: File → Export Specified Packets → save as classic pcap, or run: editcap -F pcap in.pcapng out.pcap');
   const magic = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
   let le, nano;
   if (magic === 0xa1b2c3d4) { le = false; nano = false; }
   else if ((magic >>> 0) === 0xd4c3b2a1) { le = true; nano = false; }
   else if (magic === 0xa1b23c4d) { le = false; nano = true; }
   else if ((magic >>> 0) === 0x4d3cb2a1) { le = true; nano = true; }
-  else throw new Error('Not a classic pcap file (bad magic bytes). Check the file is really a capture, not a renamed text/zip file.');
+  else throw new Error('Not a pcap or pcapng file (bad magic bytes). Check the file is really a capture, not a renamed text/zip file.');
   const u16 = o => le ? (b[o] | (b[o+1] << 8)) : ((b[o] << 8) | b[o+1]);
   const u32 = o => le ? (b[o] | (b[o+1]<<8) | (b[o+2]<<16) | (b[o+3]<<24)) >>> 0
                       : ((b[o]<<24) | (b[o+1]<<16) | (b[o+2]<<8) | b[o+3]) >>> 0;
@@ -104,7 +101,8 @@ function createAnalyzer(linktype, sourceName) {
   let totalBytes = 0, count = 0, t0 = null, lastTs = 0, malformed = 0;
   return {
     get count() { return count; },
-    add(ts, d) {
+    add(ts, d, packetLinktype) {
+      const lt = packetLinktype === undefined ? linktype : packetLinktype;
       if (t0 === null) t0 = ts;
       lastTs = ts; count++; totalBytes += d.length;
       const bucket = Math.max(0, Math.floor(ts - t0));
@@ -112,14 +110,14 @@ function createAnalyzer(linktype, sourceName) {
       tb.packets++; tb.bytes += d.length;
 
       let o = 0, ethertype = null;
-      if (linktype === 1) {                                     // Ethernet (+ up to 2 VLAN tags)
+      if (lt === 1) {                                     // Ethernet (+ up to 2 VLAN tags)
         if (d.length < 14) { malformed++; return; }
         ethertype = (d[12] << 8) | d[13]; o = 14;
         for (let tag = 0; tag < 2 && (ethertype === 0x8100 || ethertype === 0x88a8); tag++) {
           if (d.length < o + 4) { malformed++; return; }
           ethertype = (d[o+2] << 8) | d[o+3]; o += 4;
         }
-      } else if (linktype === 113) {                            // Linux cooked
+      } else if (lt === 113) {                            // Linux cooked
         if (d.length < 16) { malformed++; return; }
         ethertype = (d[14] << 8) | d[15]; o = 16;
       } else { ethertype = d.length && (d[0] >> 4) === 6 ? 0x86dd : 0x0800; }
@@ -251,8 +249,158 @@ function pcapStepper(buffer, sourceName) {
   };
 }
 
+
+/* ---------- pcapng (Wireshark's default format) ----------
+   Block layout: type u32, total length u32, body, total length u32 again;
+   every block is 32-bit aligned. Endianness is per-section, declared by the
+   byte-order magic in each Section Header Block. Supported blocks:
+   SHB (new section), IDB (interface: linktype + if_tsresol option),
+   EPB (enhanced packet), SPB (simple packet, no timestamp) and the
+   obsolete PB. Unknown blocks (name resolution, stats, custom…) are
+   skipped by length, exactly as the spec intends. */
+const PCAPNG_SHB = 0x0a0d0d0a;
+function isPcapng(b) {
+  return b.length >= 4 && b[0] === 0x0a && b[1] === 0x0d && b[2] === 0x0d && b[3] === 0x0a;
+}
+function pcapngStepper(buffer, sourceName) {
+  const b = new Uint8Array(buffer);
+  if (b.length > MAX_PCAP_BYTES)
+    throw new Error('File is ' + (b.length / 1048576).toFixed(1) +
+      ' MB — larger than the 25 MB in-browser limit. Trim it first, e.g. ' +
+      'editcap -c 50000 in.pcapng out.pcapng, then drop the smaller file.');
+  if (b.length < 28) throw new Error('File too small to be a pcapng (needs at least a section header block).');
+  const az = createAnalyzer(1, sourceName || 'uploaded.pcapng');
+  const warnings = [];
+  let off = 0, done = false, truncated = 0, le = true, sawSection = false;
+  let interfaces = [];           // [{linktype, tsScale, tsOffset}] per section
+  let lastTs = 0, skippedLink = 0, simplePackets = 0;
+  const u16 = o => le ? (b[o] | (b[o+1] << 8)) : ((b[o] << 8) | b[o+1]);
+  const u32 = o => (le ? (b[o] | (b[o+1]<<8) | (b[o+2]<<16) | (b[o+3]<<24))
+                       : ((b[o]<<24) | (b[o+1]<<16) | (b[o+2]<<8) | b[o+3])) >>> 0;
+  function readOptions(start, end, onOpt) {
+    let o = start;
+    while (o + 4 <= end) {
+      const code = u16(o), len = u16(o + 2);
+      if (code === 0) break;                       // opt_endofopt
+      if (o + 4 + len > end) break;                // malformed tail: stop
+      onOpt(code, o + 4, len);
+      o += 4 + Math.ceil(len / 4) * 4;             // values padded to 32-bit
+    }
+  }
+  return {
+    get fraction() { return b.length ? Math.min(1, off / b.length) : 1; },
+    get packets() { return az.count; },
+    step(maxPackets) {
+      let n = 0;
+      while (!done && n < maxPackets) {
+        if (off + 12 > b.length) {
+          if (off < b.length) truncated++;         // dangling partial block
+          done = true; break;
+        }
+        // SHB type is palindromic, so it reads the same in either endianness;
+        // its byte-order magic (body offset 0) sets endianness for the section.
+        const isShb = isPcapng(b.subarray(off, off + 4));
+        if (isShb) {
+          if (off + 16 > b.length) { truncated++; done = true; break; }
+          const magicLE = b[off+8] === 0x4d && b[off+9] === 0x3c && b[off+10] === 0x2b && b[off+11] === 0x1a;
+          const magicBE = b[off+8] === 0x1a && b[off+9] === 0x2b && b[off+10] === 0x3c && b[off+11] === 0x4d;
+          if (!magicLE && !magicBE)
+            throw new Error('Corrupt pcapng: bad byte-order magic in section header at byte ' + off + '.');
+          le = magicLE;
+        }
+        const type = u32(off), totalLen = u32(off + 4);
+        if (totalLen < 12 || totalLen % 4 !== 0)
+          throw new Error('Corrupt pcapng: block at byte ' + off + ' claims length ' + totalLen + '.');
+        if (off + totalLen > b.length) { truncated++; done = true; break; }
+        if (u32(off + totalLen - 4) !== totalLen)
+          warnings.push('A pcapng block at byte ' + off + ' has mismatched leading/trailing lengths — parsed anyway.');
+        const body = off + 8, bodyEnd = off + totalLen - 4;
+        if (isShb) {
+          sawSection = true; interfaces = [];      // new section resets interfaces
+        } else if (!sawSection) {
+          throw new Error('Corrupt pcapng: first block is not a section header.');
+        } else if (type === 0x00000001) {          // Interface Description Block
+          if (body + 8 <= bodyEnd) {
+            const iface = { linktype: u16(body), tsScale: 1e-6, tsOffset: 0 };
+            readOptions(body + 8, bodyEnd, (code, o, len) => {
+              if (code === 9 && len >= 1) {        // if_tsresol
+                const v = b[o];
+                iface.tsScale = (v & 0x80) ? Math.pow(2, -(v & 0x7f)) : Math.pow(10, -v);
+              } else if (code === 14 && len >= 8) { // if_tsoffset (signed 64-bit)
+                const lo = u32(o), hi = u32(o + 4);
+                iface.tsOffset = hi >= 0x80000000 ? -((0x100000000 - hi) * 4294967296 - lo)
+                                                  : hi * 4294967296 + lo;
+              }
+            });
+            interfaces.push(iface);
+          }
+        } else if (type === 0x00000006 || type === 0x00000002) {  // EPB / obsolete PB
+          const isEpb = type === 0x00000006;
+          const hdr = isEpb ? 20 : 20;
+          if (body + hdr <= bodyEnd) {
+            const ifaceId = isEpb ? u32(body) : u16(body);
+            const iface = interfaces[ifaceId];
+            const tsHigh = isEpb ? u32(body + 4) : u32(body + 4);
+            const tsLow = isEpb ? u32(body + 8) : u32(body + 8);
+            const caplen = isEpb ? u32(body + 12) : u32(body + 12);
+            const dataOff = body + hdr;
+            if (!iface) {
+              warnings.push('Packet references unknown interface ' + ifaceId + ' — skipped.');
+            } else if (caplen > bodyEnd - dataOff) {
+              truncated++;
+            } else if (![1, 12, 101, 113].includes(iface.linktype)) {
+              skippedLink++;
+            } else {
+              if (az.count >= MAX_PACKETS)
+                throw new Error('More than ' + MAX_PACKETS.toLocaleString() +
+                  ' packets — too many for in-browser analysis. Trim the capture first (editcap -c 50000).');
+              const ts = (tsHigh * 4294967296 + tsLow) * iface.tsScale + iface.tsOffset;
+              lastTs = ts;
+              az.add(ts, b.subarray(dataOff, dataOff + caplen), iface.linktype);
+              n++;
+            }
+          }
+        } else if (type === 0x00000003) {          // Simple Packet Block (no timestamp)
+          if (body + 4 <= bodyEnd && interfaces.length) {
+            const wirelen = u32(body);
+            const caplen = Math.min(wirelen, bodyEnd - (body + 4));
+            const iface = interfaces[0];
+            if (![1, 12, 101, 113].includes(iface.linktype)) skippedLink++;
+            else {
+              if (az.count >= MAX_PACKETS)
+                throw new Error('More than ' + MAX_PACKETS.toLocaleString() +
+                  ' packets — too many for in-browser analysis. Trim the capture first (editcap -c 50000).');
+              simplePackets++;
+              az.add(lastTs, b.subarray(body + 4, body + 4 + caplen), iface.linktype);
+              n++;
+            }
+          }
+        }
+        // All other block types are skipped by length (spec-compliant).
+        off += totalLen;
+      }
+      return done;
+    },
+    finish() {
+      if (!az.count) throw new Error('No complete packets found in pcapng file' +
+        (skippedLink ? ' (all packets use an unsupported link type; supported: Ethernet=1, raw IP=12/101, Linux cooked=113).' : '.'));
+      const w = warnings.slice();
+      if (truncated) w.push('File ends mid-block: the incomplete tail was ignored, everything before it was analysed.');
+      if (skippedLink) w.push(skippedLink.toLocaleString() + ' packet(s) on unsupported link types were skipped.');
+      if (simplePackets) w.push(simplePackets.toLocaleString() + ' simple packet(s) carry no timestamp in pcapng — shown at the previous packet time.');
+      return az.finish(w);
+    },
+  };
+}
+
+function captureStepper(buffer, sourceName) {
+  const b = new Uint8Array(buffer);
+  return isPcapng(b) ? pcapngStepper(buffer, sourceName)
+                     : pcapStepper(buffer, sourceName);
+}
+
 function parsePcap(buffer, sourceName) {
-  const st = pcapStepper(buffer, sourceName);
+  const st = captureStepper(buffer, sourceName);
   while (!st.step(50000)) { /* sync: run to completion */ }
   return st.finish();
 }
@@ -260,7 +408,7 @@ function parsePcap(buffer, sourceName) {
 /* Chunked async parse for the UI: yields every CHUNK_PACKETS so a 25 MB /
    200k-packet file shows progress instead of freezing the tab. */
 async function parsePcapAsync(buffer, sourceName, onProgress) {
-  const st = pcapStepper(buffer, sourceName);
+  const st = captureStepper(buffer, sourceName);
   for (;;) {
     const done = st.step(CHUNK_PACKETS);
     if (onProgress) onProgress(st.fraction, st.packets);
@@ -357,14 +505,40 @@ function render(data) {
   if (dNote) dNote.textContent = data.domains.length > 100
     ? 'Showing top 100 of ' + data.domains.length.toLocaleString() + ' domains by count.' : '';
 
-  document.getElementById('flows-body').innerHTML = data.flows.slice(0, 100).map(f =>
+  lastData = data;
+  renderFlows();
+}
+
+let lastData = null;
+function filteredFlows() {
+  if (!lastData) return [];
+  const q = (document.getElementById('flow-search').value || '').trim().toLowerCase();
+  if (!q) return lastData.flows;
+  return lastData.flows.filter(f =>
+    (f.protocol + ' ' + f.app + ' ' + f.src + ':' + f.sport + ' ' +
+     f.dst + ':' + f.dport + ' ' + (f.domain || '')).toLowerCase().includes(q));
+}
+function renderFlows() {
+  if (!lastData) return;
+  const flows = filteredFlows();
+  document.getElementById('flows-body').innerHTML = flows.slice(0, 100).map(f =>
     '<tr><td>' + esc(f.protocol) + '</td><td>' + esc(f.app) + '</td>' +
     '<td class="mono">' + esc(f.src) + ':' + f.sport + '</td>' +
     '<td class="mono">' + esc(f.dst) + ':' + f.dport + '</td>' +
     '<td class="mono">' + esc(f.domain || '—') + '</td>' +
-    '<td>' + f.packets + '</td><td>' + fmtBytes(f.bytes) + '</td></tr>').join('');
+    '<td>' + f.packets + '</td><td>' + fmtBytes(f.bytes) + '</td></tr>').join('')
+    || '<tr><td colspan="7">No flows match the filter.</td></tr>';
   document.getElementById('flows-note').textContent =
-    data.flows.length > 100 ? 'Showing top 100 of ' + data.flows.length + ' flows by bytes.' : data.flows.length + ' flows.';
+    (flows.length > 100 ? 'Showing top 100 of ' + flows.length + ' matching flows by bytes.'
+                        : flows.length + ' matching flow(s).') +
+    (flows.length !== lastData.flows.length ? ' (' + lastData.flows.length + ' total)' : '');
+}
+function flowsCsv(flows) {
+  const cell = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const rows = [['protocol','app','src','sport','dst','dport','domain','packets','bytes']];
+  flows.forEach(f => rows.push([f.protocol, f.app, f.src, f.sport, f.dst, f.dport,
+                                f.domain || '', f.packets, f.bytes]));
+  return rows.map(r => r.map(cell).join(',')).join('\n') + '\n';
 }
 
 if (typeof document !== 'undefined') {
@@ -380,7 +554,7 @@ if (typeof document !== 'undefined') {
         .then(d => { render(d); if (note) status.textContent = note; })
         .catch(() => {
           status.className = 'error';
-          status.textContent = '⚠️ Sample data failed to load — drop a .pcap file to analyse it instead.';
+          status.textContent = '⚠️ Sample data failed to load — drop a .pcap or .pcapng file to analyse it instead.';
         });
     }
     loadSample();
@@ -388,12 +562,6 @@ if (typeof document !== 'undefined') {
     async function handle(file) {
       if (!file || busy) return;
       status.className = '';
-      if (/\.pcapng$/i.test(file.name)) {
-        status.className = 'error';
-        status.textContent = '⚠️ ' + file.name + ' is pcapng — not supported yet. Export as classic pcap ' +
-          '(Wireshark: File → Export Specified Packets, or editcap -F pcap) and drop that. Current view unchanged.';
-        input.value = ''; return;
-      }
       if (file.size > MAX_PCAP_BYTES) {
         status.className = 'error';
         status.textContent = '⚠️ ' + file.name + ' is ' + (file.size / 1048576).toFixed(1) +
@@ -438,10 +606,22 @@ if (typeof document !== 'undefined') {
     ['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); if (!busy) drop.classList.add('over'); }));
     ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
     drop.addEventListener('drop', e => handle(e.dataTransfer.files[0]));
+    document.getElementById('flow-search').addEventListener('input', renderFlows);
+    document.getElementById('export-csv').addEventListener('click', () => {
+      if (!lastData) return;
+      const blob = new Blob([flowsCsv(filteredFlows())], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'flows.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      status.className = '';
+      status.textContent = 'Exported ' + filteredFlows().length + ' flow(s) to flows.csv.';
+    });
     document.getElementById('reset-sample').addEventListener('click', () => {
       if (!busy) { status.className = ''; loadSample('Showing bundled sample capture.'); }
     });
   });
 }
 if (typeof module !== 'undefined' && module.exports)
-  module.exports = { parsePcap, parsePcapAsync, tlsSni, dnsName, MAX_PCAP_BYTES, MAX_PACKETS };
+  module.exports = { parsePcap, parsePcapAsync, tlsSni, dnsName, isPcapng, MAX_PCAP_BYTES, MAX_PACKETS };

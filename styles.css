@@ -36,3 +36,8 @@ footer{color:#94a3b8;font-size:.9rem;margin-top:20px}
 a{color:#38bdf8}
 code{background:#1e293b;padding:1px 5px;border-radius:4px}
 #status.error{color:#f87171}
+
+.flow-tools{display:flex;gap:.6rem;flex-wrap:wrap;margin:.4rem 0 .8rem}
+.flow-tools input{flex:1;min-width:220px;padding:.55rem .8rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0}
+.flow-tools button{padding:.55rem .9rem;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer}
+.flow-tools button:hover{background:#273449}

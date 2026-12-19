@@ -11,7 +11,7 @@ The repo now ships a **static web dashboard** (`index.html` + `app.js` + `styles
   python3 generate_test_pcap.py
   python3 tools/analyze_pcap.py test_dpi.pcap > sample-data.json
   ```
-- **Drag-and-drop your own `.pcap`** — parsed entirely in the browser (nothing is uploaded): Ethernet/raw-IP/Linux-cooked link types, IPv4/IPv6, TCP/UDP/ICMP, DNS query names, HTTP `Host`, and TLS SNI extraction (best effort). Classic pcap only; export pcapng captures as pcap first.
+- **Drag-and-drop your own `.pcap` / `.pcapng`** — parsed entirely in the browser (nothing is uploaded): Ethernet/raw-IP/Linux-cooked link types, IPv4/IPv6, TCP/UDP/ICMP, DNS query names, HTTP `Host`, and TLS SNI extraction (best effort). Classic pcap and pcapng (Wireshark default, incl. big-endian sections and if_tsresol) both parse in-browser; flows can be filtered and exported as CSV.
 - **Views** — packet/byte/flow/domain stats, transport-protocol and application distribution charts, traffic-over-time chart, top talkers, domain list (DNS/SNI/Host), and a flow table sorted by bytes.
 - **Run locally:** `python3 -m http.server 8000` then open `http://localhost:8000`
 - **Deploy:** import the repo in Vercel — `vercel.json` is included, no build command or output directory needed.
@@ -1073,4 +1073,4 @@ Happy learning! 🚀
 
 ## Dashboard upload limits
 
-The in-browser pcap parser accepts classic pcap up to 25 MB / 200,000 packets, parsed in chunks with a progress readout so the tab stays responsive (zero-copy packet views, no per-packet copies); larger, empty, pcapng or invalid files show a specific error state and leave the current view unchanged, and a truncated tail is reported as a warning while the complete packets are still analysed. Nothing is uploaded.
+The in-browser parser accepts classic pcap and pcapng (enhanced/simple packet blocks, multiple sections/interfaces, per-interface timestamp resolution) up to 25 MB / 200,000 packets, parsed in chunks with a progress readout so the tab stays responsive (zero-copy packet views, no per-packet copies); larger, empty or invalid files show a specific error state and leave the current view unchanged, and a truncated tail is reported as a warning while the complete packets are still analysed. Flows can be filtered by IP/domain/app and exported as CSV. Parser tests: `node --test tests/parser.test.js`. Nothing is uploaded.
